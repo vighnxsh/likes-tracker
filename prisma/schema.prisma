@@ -1,0 +1,110 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// ---------- Auth.js models ----------
+
+model User {
+  id            String    @id @default(cuid())
+  name          String?
+  email         String?   @unique
+  emailVerified DateTime?
+  image         String?
+  createdAt     DateTime  @default(now())
+
+  // When forward-tracking began. Likes already present at this moment are
+  // stored as baseline (preTracked) and never shown; only likes observed
+  // after it appear in the app. Null until the first sync establishes it.
+  likeTrackingSince DateTime?
+
+  accounts   Account[]
+  sessions   Session[]
+  likedPosts LikedPost[]
+  syncLogs   SyncLog[]
+}
+
+model Account {
+  id                String  @id @default(cuid())
+  userId            String
+  type              String
+  provider          String
+  providerAccountId String
+  refresh_token     String?
+  access_token      String?
+  expires_at        Int?
+  token_type        String?
+  scope             String?
+  id_token          String?
+  session_state     String?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerAccountId])
+  @@index([userId])
+}
+
+model Session {
+  id           String   @id @default(cuid())
+  sessionToken String   @unique
+  userId       String
+  expires      DateTime
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+model VerificationToken {
+  identifier String
+  token      String   @unique
+  expires    DateTime
+
+  @@unique([identifier, token])
+}
+
+// ---------- Like tracking ----------
+
+model LikedPost {
+  id             String    @id @default(cuid())
+  userId         String
+  tweetId        String
+  text           String
+  authorId       String?
+  authorName     String?
+  authorUsername String?
+  authorAvatar   String?
+  tweetCreatedAt DateTime?
+  metrics        Json?
+  entities       Json?
+  media          Json?
+  // The X API does not expose when a like happened, so we record when a
+  // sync first observed it. Sync often enough and this approximates likedAt.
+  firstSeenAt    DateTime  @default(now())
+  // True for likes that already existed when tracking began. Kept only as a
+  // dedup baseline so they are never re-detected as new; hidden from the UI.
+  preTracked     Boolean   @default(false)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, tweetId])
+  @@index([userId, preTracked, firstSeenAt(sort: Desc)])
+}
+
+model SyncLog {
+  id         String    @id @default(cuid())
+  userId     String
+  startedAt  DateTime  @default(now())
+  finishedAt DateTime?
+  newLikes   Int       @default(0)
+  status     String    @default("running") // running | success | error
+  error      String?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, startedAt(sort: Desc)])
+}
